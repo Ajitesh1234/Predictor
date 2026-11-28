@@ -18,7 +18,7 @@ async def main():
     daemon = QuantTradingDaemon(
         tickers=parse_universe(load_trained_universe()),
         long_only=os.environ.get("LONG_ONLY", "false").lower() == "true",
-        max_position_pct=float(os.environ.get("MAX_POSITION_PCT", "0.02")),
+        max_position_pct=float(os.environ.get("MAX_POSITION_PCT", "0.01")),
     )
     await daemon.run_trading_cycle()
 

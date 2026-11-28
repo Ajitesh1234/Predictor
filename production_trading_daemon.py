@@ -41,6 +41,7 @@ PRICE_BATCH_SIZE = 50
 BATCH_PAUSE_SECONDS = 2
 MAX_RETRIES = 2
 MAX_MISSING_FRACTION = 0.15  # refuse to trade if more than 15% of universe fails to fetch
+NON_TRADABLE_TICKERS = {"SPY"}  # benchmark only: used for beta and ranking, never traded
 
 
 def load_trained_universe() -> list[str]:
@@ -330,6 +331,7 @@ class QuantTradingDaemon:
 
         feature_frame = await self.fetch_feature_frame()
         ranked = self.rank_universe(feature_frame)
+        ranked = ranked.drop(index=list(NON_TRADABLE_TICKERS), errors="ignore")
         target_weights = self.construct_target_weights(ranked)
 
         print("\n[VALIDATED MODEL RANKINGS] (top 10 / bottom 10 shown)")

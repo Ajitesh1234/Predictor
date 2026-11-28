@@ -11,6 +11,11 @@ logger = logging.getLogger(__name__)
 PAPER_BASE_URL_FRAGMENT = "paper-api.alpaca.markets"
 
 
+def to_alpaca_symbol(ticker: str) -> str:
+    """Yahoo uses BRK-B / BF-B; Alpaca uses BRK.B / BF.B."""
+    return ticker.replace("-", ".")
+
+
 @dataclass(frozen=True)
 class AlpacaAccountSnapshot:
     account_id: str
@@ -161,7 +166,8 @@ class AlpacaPaperExecutionEngine:
                 min(account.equity * target_weight, max_position_value),
             )
             target_shares = int(capped_target_value / current_price)
-            current_shares = int(positions.get(ticker, 0.0))
+            alpaca_symbol = to_alpaca_symbol(ticker)
+            current_shares = int(positions.get(alpaca_symbol, 0.0))
             shares_delta = target_shares - current_shares
 
             event = {
@@ -188,11 +194,44 @@ class AlpacaPaperExecutionEngine:
                 continue
 
             try:
-                order = self.submit_market_order(ticker, quantity, side)
+                order = self.submit_market_order(alpaca_symbol, quantity, side)
                 orders.append({**event, "action": side, "order": order})
             except RuntimeError as exc:
                 print(f"[SKIPPED ORDER] {side.upper()} {quantity} {ticker} -> {exc}")
                 orders.append({**event, "action": f"{side}_failed", "order": None, "error": str(exc)})
                 continue
+
+        # Close any position that is not in the target portfolio (for example a
+        # stock that dropped out of the universe), so nothing is left stranded.
+        target_symbols = {to_alpaca_symbol(t) for t in target_weights}
+        for symbol, qty in positions.items():
+            if symbol in target_symbols:
+                continue
+            shares = int(qty)
+            if shares == 0:
+                continue
+            side = "sell" if shares > 0 else "buy"  # sell closes a long, buy covers a short
+            quantity = abs(shares)
+            event = {
+                "symbol": symbol,
+                "target_weight": 0.0,
+                "capped_target_value": 0.0,
+                "current_price": None,
+                "current_shares": shares,
+                "target_shares": 0,
+                "shares_delta": -shares,
+                "dry_run": dry_run,
+                "reason": "not_in_target_portfolio",
+            }
+            if dry_run:
+                print(f"[DRY CLOSE] {side.upper()} {quantity} {symbol} (not in target portfolio)")
+                orders.append({**event, "action": side, "order": None})
+                continue
+            try:
+                order = self.submit_market_order(symbol, quantity, side)
+                orders.append({**event, "action": side, "order": order})
+            except RuntimeError as exc:
+                print(f"[SKIPPED CLOSE] {side.upper()} {quantity} {symbol} -> {exc}")
+                orders.append({**event, "action": f"{side}_failed", "order": None, "error": str(exc)})
 
         return orders

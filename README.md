@@ -24,6 +24,8 @@ signal is real.
   significant** (alpha t-statistic 0.76).
 - Several early results looked much better than they were because of bugs in
   my own analysis. Finding and fixing them is documented below.
+- Live paper trading so far (8 completed periods) is statistically inconclusive,
+  and the account is -11% since August.
 
 ## Backtest results
 
@@ -65,21 +67,54 @@ Caveats on these numbers:
 
 ## Live paper-trading record
 
-Account equity recorded by the system at each rebalance (from
+Account equity as recorded by the system at each rebalance (from
 `logs/rebalance_cycles.jsonl`). This is not a daily series.
 
 | Rebalance date | Equity | Orders skipped |
 |---|---|---|
 | 2026-08-07 | $100,000 | 0 |
-| 2026-08-21 | $102,953 | 1 (ES cannot be shorted) |
-| 2026-09-04 | $103,515 | 1 (BRK-B symbol not found) |
+| 2026-08-21 | $102,953 | ES (cannot be shorted) |
+| 2026-09-04 | $103,515 | BRK-B (symbol not found) |
 | 2026-09-18 | $106,493 | 0 |
 | 2026-10-02 | $112,966 | 0 |
 | 2026-10-16 | $104,206 | 0 |
+| 2026-10-30 | $97,918 | HD (cannot be shorted) |
+| 2026-11-13 | $93,134 | 0 |
+| 2026-11-27 | $88,756 | 0 |
 
-Equity fell about 7.8% between the last two rebalances. Six cycles is far too
-little data to say whether the live results reflect skill, luck, or market
-exposure.
+To see how the picks performed, I used the closing prices logged at each
+rebalance to measure the 50 longs and 50 shorts until the next one (price
+return only, dividends excluded; the logged close is the prior close at run
+time, so figures are approximate). Percentages:
+
+| Period | Long 50 | Short 50 | Long minus short | Account | SPY | Rank IC |
+|---|---|---|---|---|---|---|
+| 08-07 to 08-21 | +5.3% | -0.4% | +5.7% | +3.0% | -0.3% | +0.13 |
+| 08-21 to 09-04 | -0.3% | -0.7% | +0.4% | +0.5% | +0.6% | -0.00 |
+| 09-04 to 09-18 | -1.1% | -4.2% | +3.1% | +2.9% | -1.4% | +0.03 |
+| 09-18 to 10-02 | +4.3% | -2.4% | +6.7% | +6.1% | +1.3% | +0.12 |
+| 10-02 to 10-16 | -5.7% | +2.7% | -8.3% | -7.8% | -0.5% | -0.10 |
+| 10-16 to 10-30 | -3.8% | +2.7% | -6.5% | -6.0% | -1.8% | -0.20 |
+| 10-30 to 11-13 | -3.3% | +1.9% | -5.2% | -4.9% | +0.2% | -0.14 |
+| 11-13 to 11-27 | -4.8% | +0.0% | -4.8% | -4.7% | -3.2% | -0.26 |
+
+- **Overall:** the account is -11.2% since the start, against SPY
+  -5.2% and the equal-weight universe -0.5%. It is 21%
+  below its 2026-10-02 peak of $112,966.
+- **Statistically inconclusive.** Mean live IC is -0.054 (standard error
+  0.051, t = -1.06) and the mean long-minus-short spread is
+  -1.1% per period (t = -0.55) over 8 periods. That cannot be told apart
+  from zero, and it is within about 1.4 standard errors of the backtest's
+  weak +0.016.
+- **Regime dependence.** The first four periods averaged +4.0% and the last four
+  -6.2%.
+- **Not market-neutral in practice.** The longs are concentrated in
+  high-momentum technology, semiconductor and crypto-related stocks and the
+  shorts in utilities, REITs and other defensives. The loss came from the long
+  basket falling, not from SPY.
+- The account's profit and loss matches the long-minus-short basket returns
+  to within about 0.5 point after the first period, so the logs are a
+  reliable record.
 
 ## Method
 
@@ -177,6 +212,11 @@ rebalance is appended to `logs/rebalance_cycles.jsonl`, and the workflow
 commits the logs back to the repository. If more than 15% of the universe
 fails to download, the cycle refuses to trade.
 
+Each stock is sized at 1% of equity (`MAX_POSITION_PCT`, default 0.01), so
+the book is 50% long and 50% short. SPY is used as the beta benchmark but is
+never traded. At each rebalance, any held position that is not in the target
+portfolio is also closed.
+
 ## Bugs found and fixed
 
 - **Fundamentals silently empty.** The value and quality features had 0%
@@ -209,24 +249,36 @@ fails to download, the cycle refuses to trade.
 - **Regime dependence.** The signal has negative years.
 - **Out-of-sample reuse.** The same out-of-sample period was inspected many
   times while debugging, so a truly untouched holdout is still needed.
-- **Sizing mismatch.** The backtest splits capital 50/50 between longs and
-  shorts. The live system holds 50 names per side at 2% each (100% long and
-  100% short), so live returns are about twice as volatile as the backtest.
-- **SPY is in the tradable universe.** It is needed as the beta benchmark but
-  is also ranked like a stock, and it was shorted at 2% in four of the six
-  rebalances so far. It should be excluded from trading.
-- **Symbol mismatch.** Yahoo uses `BRK-B` while Alpaca uses `BRK.B`, so that
-  stock cannot be traded; the order is skipped and logged.
+- **Live sizing changed.** Until the 2026-12-11 rebalance, live positions were
+  2% each (100% long, 100% short), about twice the backtest's size. From then
+  on they match the backtest (1% each), so the live record is not directly
+  comparable before and after.
+- **Factor tilt.** The long and short baskets are concentrated in particular
+  styles and sectors, so the book is not market-neutral in factor terms.
+- **High-priced stocks.** With 1% positions and whole shares only, a few stocks
+  priced above about 1% of equity round to zero shares and are skipped.
+- **Unscored holdings are closed.** A held stock that is missing from a day's
+  scored universe (for example after a data failure) is closed at that
+  rebalance, and re-opened later if it ranks again.
 - **Paper fills.** Paper trading does not capture real slippage, borrow costs
   or market impact. The backtest assumes a flat 10 bps per trade.
 
+## Change log
+
+- **Before the 2026-12-11 rebalance:** position size cut from 2% to 1% per
+  stock to match the backtest; SPY is still used for beta and ranking but is
+  no longer traded; `BRK-B` and `BF-B` are sent to Alpaca as `BRK.B` and
+  `BF.B`; and positions that are not in the target portfolio are now closed
+  (a WBD short had been left open after it dropped out of the data).
+- **2026-08 to 2026-11:** initial deployment, version pinning, and handling
+  of rejected orders (see the bugs section).
+
 ## Possible next steps
 
-- Exclude SPY from the tradable universe and fix the `BRK-B` symbol mapping
-- Fundamentals from SEC EDGAR, validated as a separate v2 before any change
+- Sector- and beta-neutral ranking, tested as a separate v2 before any change
   to the live model
+- Fundamentals from SEC EDGAR, validated the same way
 - Point-in-time universe data
 - Long-only versus long-short comparison
-- Aligning live position sizing with the backtest
 - Re-creating the hedge and regression diagnostics inside this repository
 - A fresh holdout period evaluated once
