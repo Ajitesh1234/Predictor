@@ -160,6 +160,8 @@ December 2024, so all live trading happens after the data the model saw.
 | `train_model.py` | Trains the ranker, saves the model and out-of-sample predictions |
 | `evaluate.py` | IC, decile table and cost-adjusted backtest |
 | `extract_universe.py` | Writes `data/universe.txt` from the feature dataset |
+| `holdout_eval.py` | One-off evaluation of the frozen model on Jan 2025 to Jul 2026, a period it never saw |
+| `tests/` | Unit tests: paper-endpoint safety, order logic, purge/embargo leakage checks, holdout metrics |
 | `production_trading_daemon.py` | Live feature building, scoring and portfolio construction |
 | `execution_engine.py` | Alpaca paper API client with the paper-only safety check |
 | `run_once.py` | Single-cycle entry point used by the automation |
@@ -193,6 +195,19 @@ python extract_universe.py
 `lightgbm` and `scikit-learn` are pinned in `requirements.txt`; the saved
 model may fail to load under other versions.
 
+Run the unit tests (no network or API keys needed):
+
+```
+python -m unittest discover -s tests -v
+```
+
+The untouched-holdout check downloads about three years of prices and should
+be run once, without changing the model afterwards:
+
+```
+python holdout_eval.py
+```
+
 ## Running the live system
 
 Set these as environment variables locally, or as repository secrets on
@@ -216,6 +231,12 @@ Each stock is sized at 1% of equity (`MAX_POSITION_PCT`, default 0.01), so
 the book is 50% long and 50% short. SPY is used as the beta benchmark but is
 never traded. At each rebalance, any held position that is not in the target
 portfolio is also closed.
+
+Safety checks: the endpoint must be exactly `https://paper-api.alpaca.markets`
+(the engine refuses to start otherwise), position size is capped at 5% of
+equity, a rebalance that would send more than 400 orders or trade more than
+5x equity is refused before any order is sent, and stocks that already have
+an open order are skipped.
 
 ## Bugs found and fixed
 
@@ -270,6 +291,11 @@ portfolio is also closed.
   no longer traded; `BRK-B` and `BF-B` are sent to Alpaca as `BRK.B` and
   `BF.B`; and positions that are not in the target portfolio are now closed
   (a WBD short had been left open after it dropped out of the data).
+- **Safety hardening (a second update before the same rebalance):** the paper
+  check now compares the exact hostname, where before a live-host URL that
+  merely contained the paper hostname as text would have passed. Added the
+  position-size cap, the order-count and trade-value limits, skipping of
+  stocks with open orders, unit tests, and `holdout_eval.py`.
 - **2026-08 to 2026-11:** initial deployment, version pinning, and handling
   of rejected orders (see the bugs section).
 
@@ -281,4 +307,4 @@ portfolio is also closed.
 - Point-in-time universe data
 - Long-only versus long-short comparison
 - Re-creating the hedge and regression diagnostics inside this repository
-- A fresh holdout period evaluated once
+- Run `holdout_eval.py` once and record the result here
