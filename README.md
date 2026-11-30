@@ -18,10 +18,16 @@ The goal was not to "predict the stock market". It was to build the pipeline
 the way quantitative research is done, and to test rigorously whether the
 signal is real.
 
-- The model shows a **small but real ranking signal** (Information Coefficient
-  of about 0.016), concentrated almost entirely in the top-ranked stocks.
+- The model shows a **weak ranking signal** (Information Coefficient of about
+  0.016 in the backtest and 0.027 on a later untouched period), concentrated
+  almost entirely in the top-ranked stocks. It is **not statistically
+  significant**.
 - Once market exposure was hedged out, the edge was **not statistically
-  significant** (alpha t-statistic 0.76).
+  significant** either: alpha t-statistic 0.76 in the v1 backtest and 0.30 on
+  the untouched holdout.
+- The good-looking raw Sharpe on the holdout (1.28) is mostly market beta
+  (SPY explains 73% of the returns) in a rising market. The book is a
+  market-exposed factor tilt, **not market-neutral**.
 - Several early results looked much better than they were because of bugs in
   my own analysis. Finding and fixing them is documented below.
 - Live paper trading so far (8 completed periods) is statistically inconclusive,
@@ -64,6 +70,45 @@ Caveats on these numbers:
   and decile profile.
 - In v1, IC was negative in 2018, 2022 and 2026, so the edge is
   regime-dependent.
+
+## Untouched holdout (run once)
+
+After the model was frozen, it was scored once on 2 Jan 2025 to 23 Jul 2026
+(389 dates, about 494 stocks, 39 non-overlapping 10-day periods), a period it
+was never trained or tuned on. It was run once with `holdout_eval.py`. **That
+holdout is now used up.** It must not be re-run with `--force`, and any new idea
+has to be judged on future data only.
+
+| Metric | Result |
+|---|---|
+| Mean IC (all dates) | +0.0270 |
+| Mean IC (non-overlapping periods) | +0.0240 (t = 0.89, positive in 64% of periods) |
+| Long minus short, per 10-day period | +1.32% (t = 1.73) |
+| Long leg vs the universe | +1.04% (t = 1.82) |
+| Short leg | -0.28% |
+
+Average 10-day forward return by predicted decile (1 = bottom, 10 = top):
+
+| D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 | D10 |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.44% | 0.50% | 0.58% | 0.62% | 0.56% | 0.56% | 0.54% | 0.60% | 1.25% | 1.72% |
+
+Same shape as the backtest: only the top two deciles stand out.
+
+Cost-adjusted long-short book at 1% per stock, 10 bps cost: return 15.3% a
+year, volatility 11.9%, Sharpe 1.28, max drawdown -10.1%.
+
+Market exposure of that book: beta to SPY +0.78 (t = 10.07), alpha +1.6% a
+year (t = 0.30), R-squared 0.73.
+
+IC by quarter: 2025 Q1 -0.121, Q2 +0.189, Q3 +0.061, Q4 +0.038; 2026 Q1
+-0.016, Q2 +0.022, Q3 (partial) -0.045.
+
+**Reading it honestly:** this is a weak, statistically insignificant ranking
+signal, concentrated at the top of the ranking, and it replicates the backtest.
+The raw Sharpe is mostly market beta in a rising market; the beta-independent
+alpha is about zero. The same survivorship bias as the backtest applies (today's
+S&P 500 list), so even these numbers are flattered.
 
 ## Live paper-trading record
 
@@ -201,8 +246,9 @@ Run the unit tests (no network or API keys needed):
 python -m unittest discover -s tests -v
 ```
 
-The untouched-holdout check downloads about three years of prices and should
-be run once, without changing the model afterwards:
+The untouched-holdout check downloads about three years of prices. It has
+already been run once (results above) and refuses to run again without
+`--force`. Do not override that: the holdout is used up.
 
 ```
 python holdout_eval.py
@@ -228,7 +274,8 @@ commits the logs back to the repository. If more than 15% of the universe
 fails to download, the cycle refuses to trade.
 
 Each stock is sized at 1% of equity (`MAX_POSITION_PCT`, default 0.01), so
-the book is 50% long and 50% short. SPY is used as the beta benchmark but is
+the book is about 50% long and 50% short by value. That is not the same as
+market-neutral: the holdout shows a beta of about 0.78 to SPY. SPY is used as the beta benchmark but is
 never traded. At each rebalance, any held position that is not in the target
 portfolio is also closed.
 
@@ -268,8 +315,13 @@ an open order are skipped.
 - **Weak short leg.** Bottom-decile stocks are not reliably worse than
   average.
 - **Regime dependence.** The signal has negative years.
-- **Out-of-sample reuse.** The same out-of-sample period was inspected many
-  times while debugging, so a truly untouched holdout is still needed.
+- **Out-of-sample reuse.** The original out-of-sample period was inspected many
+  times while debugging. A separate holdout (Jan 2025 to Jul 2026) was then used
+  once and is now spent, so new ideas can only be judged on future paper
+  trading.
+- **Market exposure.** At 1% sizing the book still has a beta of about 0.78 to
+  SPY on the holdout (roughly double that at the old 2% sizing), so most of its
+  raw return comes from the market, not from the ranking.
 - **Live sizing changed.** Until the 2026-12-11 rebalance, live positions were
   2% each (100% long, 100% short), about twice the backtest's size. From then
   on they match the backtest (1% each), so the live record is not directly
@@ -290,12 +342,16 @@ an open order are skipped.
   stock to match the backtest; SPY is still used for beta and ranking but is
   no longer traded; `BRK-B` and `BF-B` are sent to Alpaca as `BRK.B` and
   `BF.B`; and positions that are not in the target portfolio are now closed
-  (a WBD short had been left open after it dropped out of the data).
+  (I first thought a WBD short had been left open after it dropped out of the
+  data; I later checked the Alpaca account and no WBD position existed, so
+  this is protection for the future, not a fix for something that happened).
 - **Safety hardening (a second update before the same rebalance):** the paper
   check now compares the exact hostname, where before a live-host URL that
   merely contained the paper hostname as text would have passed. Added the
   position-size cap, the order-count and trade-value limits, skipping of
   stocks with open orders, unit tests, and `holdout_eval.py`.
+- **2026-12:** documentation only: added the untouched-holdout results and
+  corrected the WBD note. No trading code changed.
 - **2026-08 to 2026-11:** initial deployment, version pinning, and handling
   of rejected orders (see the bugs section).
 
@@ -307,4 +363,7 @@ an open order are skipped.
 - Point-in-time universe data
 - Long-only versus long-short comparison
 - Re-creating the hedge and regression diagnostics inside this repository
-- Run `holdout_eval.py` once and record the result here
+- Options for the market exposure (beta about 0.78): leave it and document it,
+  a beta hedge, or a long-only variant, each tested first on a separate paper
+  account and never directly on the live one
+- Judge every new idea on forward paper trading only, since the holdout is used
