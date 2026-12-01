@@ -28,6 +28,9 @@ signal is real.
 - The good-looking raw Sharpe on the holdout (1.28) is mostly market beta
   (SPY explains 73% of the returns) in a rising market. The book is a
   market-exposed factor tilt, **not market-neutral**.
+- Two offline tests (below) found no sign of stock-selection skill: making the
+  book sector- or beta-neutral removes the return, and the model does not beat
+  simple rules by a statistically meaningful margin.
 - Several early results looked much better than they were because of bugs in
   my own analysis. Finding and fixing them is documented below.
 - Live paper trading so far (8 completed periods) is statistically inconclusive,
@@ -109,6 +112,51 @@ signal, concentrated at the top of the ranking, and it replicates the backtest.
 The raw Sharpe is mostly market beta in a rising market; the beta-independent
 alpha is about zero. The same survivorship bias as the backtest applies (today's
 S&P 500 list), so even these numbers are flattered.
+
+## Exploratory research (offline, nothing here changed the live system)
+
+Two tests re-use the model's saved out-of-sample scores (181 non-overlapping
+10-day periods, same timing, same top/bottom-decile 50/50 book and same 10 bps
+cost as the live logic). Scripts are in `research/`. They only read local data
+files and never touch Alpaca. The period was inspected many times already, so
+these are **exploratory**: ideas to judge on future paper trading, not proof.
+
+**1. Does sector- or beta-neutral construction help?** (`neutral_research.py`;
+sectors are today's S&P 500 sectors, 488 stocks)
+
+| Version | Sharpe | Beta to SPY | Alpha per year | Alpha t |
+|---|---|---|---|---|
+| Baseline (live logic) | 0.65 | 0.37 | +1.9% | 0.56 |
+| Sector-neutral | 0.42 | 0.25 | -0.2% | -0.09 |
+| Beta-hedged | 0.15 | 0.05 | +1.5% | 0.35 |
+| Sector and beta neutral | -0.24 | 0.00 | -1.7% | -0.55 |
+
+Hedging out the market removes most of the return (matching the v1 finding),
+and picking stocks inside each sector does worse than the baseline. So part of
+the apparent edge was exposure to the market and to the right sectors, not
+stock picking. No version has an alpha t-stat above 1.
+
+**2. Does the model beat simple rules?** (`simple_baselines.py`; the direction
+of each rule was fixed in advance, not chosen after seeing results)
+
+| Strategy | IC | Sharpe | Beta | Alpha t |
+|---|---|---|---|---|
+| LightGBM model (live) | 0.018 | 0.66 | 0.38 | 0.60 |
+| Momentum 12-1 | 0.013 | -0.08 | -0.06 | 0.13 |
+| Reversal (buy last month's losers) | 0.009 | -0.25 | 0.21 | -1.46 |
+| Low volatility 60d | -0.019 | -0.82 | -0.46 | -0.91 |
+| Low beta | -0.023 | -0.71 | -0.51 | -0.51 |
+| Near 52-week high | -0.008 | -0.73 | -0.35 | -0.83 |
+| Blend of momentum, near-high, low-vol | -0.004 | -0.64 | -0.34 | -0.61 |
+
+Random scores give an IC between -0.006 and +0.008 over 20 trials. Three more
+single rules (momentum 6-1, low volatility 120d, RSI 14) also had Sharpe below
+zero. The model is the only strategy with a positive Sharpe, but its alpha
+(+2.0% a year, t = 0.60) cannot be told apart from zero, or from the simple
+rules, and its raw return comes with a market beta of 0.38 while most simple
+rules had zero or negative beta in a rising market. Reading: no evidence of
+stock-selection skill, only a hint that the model combines the features
+better than any single one.
 
 ## Live paper-trading record
 
@@ -206,6 +254,8 @@ December 2024, so all live trading happens after the data the model saw.
 | `evaluate.py` | IC, decile table and cost-adjusted backtest |
 | `extract_universe.py` | Writes `data/universe.txt` from the feature dataset |
 | `holdout_eval.py` | One-off evaluation of the frozen model on Jan 2025 to Jul 2026, a period it never saw |
+| `live_report.py` | Rebuilds the live-versus-SPY table from `logs/rebalance_cycles.jsonl` (read-only, no network) |
+| `research/` | Offline research scripts (sector lookup, neutral-portfolio test, simple-rule baselines); not used by the live run |
 | `tests/` | Unit tests: paper-endpoint safety, order logic, purge/embargo leakage checks, holdout metrics |
 | `production_trading_daemon.py` | Live feature building, scoring and portfolio construction |
 | `execution_engine.py` | Alpaca paper API client with the paper-only safety check |
@@ -350,8 +400,9 @@ an open order are skipped.
   merely contained the paper hostname as text would have passed. Added the
   position-size cap, the order-count and trade-value limits, skipping of
   stocks with open orders, unit tests, and `holdout_eval.py`.
-- **2026-12:** documentation only: added the untouched-holdout results and
-  corrected the WBD note. No trading code changed.
+- **2026-12:** documentation and offline research only: added the
+  untouched-holdout results, corrected the WBD note, added `live_report.py` and
+  the `research/` scripts with their results. No trading code changed.
 - **2026-08 to 2026-11:** initial deployment, version pinning, and handling
   of rejected orders (see the bugs section).
 
