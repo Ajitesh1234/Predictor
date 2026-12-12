@@ -4,6 +4,19 @@
 > Alpaca **paper** account (simulated money), and the execution code refuses
 > to run against any endpoint that is not the paper API.
 
+## At a glance
+
+| | |
+|---|---|
+| What | A LightGBM model ranks about 500 US stocks every 10 trading days and trades a paper account, automated with GitHub Actions |
+| Main finding | The ranking signal is weak and not statistically significant |
+| Live, 7 Aug to 11 Dec 2026 | Account -10.7%, SPY -8.5% (simulated money) |
+| Engineering | Purged walk-forward validation, a one-time untouched holdout, unit tests, paper-only safety check |
+
+![Sharpe ratio of three portfolios at trading costs from 0 to 30 basis points](docs/cost_sensitivity.png)
+
+*Exploratory backtest, explained under research test 3. Sharpe ratio means return per unit of risk.*
+
 ## What it does
 
 Every 10 trading days the system scores about 500 large US stocks with a
@@ -33,8 +46,10 @@ signal is real.
   simple rules by a statistically meaningful margin.
 - Several early results looked much better than they were because of bugs in
   my own analysis. Finding and fixing them is documented below.
-- Live paper trading so far (8 completed periods) is statistically inconclusive,
-  and the account is -11% since August.
+- Buying only the top-ranked stocks earned more in the backtest, but mostly by
+  taking much more risk.
+- Live paper trading so far (9 completed periods) is statistically inconclusive,
+  and the account is -10.7% since August.
 
 ## Backtest results
 
@@ -115,7 +130,7 @@ S&P 500 list), so even these numbers are flattered.
 
 ## Exploratory research (offline, nothing here changed the live system)
 
-Two tests re-use the model's saved out-of-sample scores (181 non-overlapping
+Three tests re-use the model's saved out-of-sample scores (181 non-overlapping
 10-day periods, same timing, same top/bottom-decile 50/50 book and same 10 bps
 cost as the live logic). Scripts are in `research/`. They only read local data
 files and never touch Alpaca. The period was inspected many times already, so
@@ -158,6 +173,34 @@ rules had zero or negative beta in a rising market. Reading: no evidence of
 stock-selection skill, only a hint that the model combines the features
 better than any single one.
 
+**3. Trading costs, and long-only** (`cost_longonly.py`)
+
+Sharpe ratio at different one-way trading costs (10 basis points = 0.10%):
+
+| Book | 0 | 5 | 10 | 20 | 30 |
+|---|---|---|---|---|---|
+| Long/short (live logic) | 0.84 | 0.74 | 0.65 | 0.46 | 0.27 |
+| Long only (top decile) | 0.96 | 0.93 | 0.90 | 0.85 | 0.79 |
+| 50% top decile, 50% short SPY | 0.92 | 0.88 | 0.83 | 0.74 | 0.66 |
+
+Risk and return at 10 basis points:
+
+| Book | Return per year | Volatility | Max drawdown | Beta | Alpha t |
+|---|---|---|---|---|---|
+| Long/short | 7.2% | 11.0% | -15.7% | 0.37 | 0.56 |
+| Long only | 27.8% | 30.8% | -46.5% | 1.54 | 1.15 |
+| Long with SPY short | 7.1% | 8.5% | -10.6% | 0.27 | 1.15 |
+| SPY | 14.5% | 17.8% | -31.1% | 1.00 | - |
+| All stocks, equal amounts | 16.7% | 19.3% | -35.5% | 1.04 | 0.77 |
+
+- The long/short book is sensitive to costs: its Sharpe falls from 0.65 to 0.27
+  if costs triple.
+- Long only beat SPY by 14.4% a year, but with a beta of 1.54 and a 46.5% fall
+  from peak. Its Sharpe (0.90) is close to SPY (0.82) and to holding every
+  stock (0.86), and its alpha (t = 1.15) is not significant.
+- Survivorship bias flatters long-only books most, and short-borrow fees are not
+  modeled. This is not a reason to change the live system.
+
 ## Live paper-trading record
 
 Account equity as recorded by the system at each rebalance (from
@@ -174,6 +217,7 @@ Account equity as recorded by the system at each rebalance (from
 | 2026-10-30 | $97,918 | HD (cannot be shorted) |
 | 2026-11-13 | $93,134 | 0 |
 | 2026-11-27 | $88,756 | 0 |
+| 2026-12-11 | $89,294 | 0 |
 
 To see how the picks performed, I used the closing prices logged at each
 rebalance to measure the 50 longs and 50 shorts until the next one (price
@@ -190,23 +234,24 @@ time, so figures are approximate). Percentages:
 | 10-16 to 10-30 | -3.8% | +2.7% | -6.5% | -6.0% | -1.8% | -0.20 |
 | 10-30 to 11-13 | -3.3% | +1.9% | -5.2% | -4.9% | +0.2% | -0.14 |
 | 11-13 to 11-27 | -4.8% | +0.0% | -4.8% | -4.7% | -3.2% | -0.26 |
+| 11-27 to 12-11 | -1.9% | -3.4% | +1.5% | +0.6% | -3.4% | +0.12 |
 
-- **Overall:** the account is -11.2% since the start, against SPY
-  -5.2% and the equal-weight universe -0.5%. It is 21%
+- **Overall:** the account is -10.7% since the start, against SPY
+  -8.5% and the equal-weight universe -3.4%. It is 21%
   below its 2026-10-02 peak of $112,966.
-- **Statistically inconclusive.** Mean live IC is -0.054 (standard error
-  0.051, t = -1.06) and the mean long-minus-short spread is
-  -1.1% per period (t = -0.55) over 8 periods. That cannot be told apart
-  from zero, and it is within about 1.4 standard errors of the backtest's
+- **Statistically inconclusive.** Mean live IC is -0.035 (standard error
+  0.049, t = -0.71) and the mean long-minus-short spread is
+  -0.8% per period (t = -0.44) over 9 periods. That cannot be told apart
+  from zero, and it is within about 1 standard error of the backtest's
   weak +0.016.
-- **Regime dependence.** The first four periods averaged +4.0% and the last four
-  -6.2%.
+- **Regime dependence.** The long-minus-short spread averaged +4.0% in the first
+  four periods, -6.2% in the next four, and was +1.5% in the latest one.
 - **Not market-neutral in practice.** The longs are concentrated in
   high-momentum technology, semiconductor and crypto-related stocks and the
-  shorts in utilities, REITs and other defensives. The loss came from the long
-  basket falling, not from SPY.
+  shorts in utilities, REITs and other defensives. Over the 9 periods the
+  long basket fell about 11% and the short basket only about 4%.
 - The account's profit and loss matches the long-minus-short basket returns
-  to within about 0.5 point after the first period, so the logs are a
+  to within about 1 point after the first period, so the logs are a
   reliable record.
 
 ## Method
@@ -255,7 +300,7 @@ December 2024, so all live trading happens after the data the model saw.
 | `extract_universe.py` | Writes `data/universe.txt` from the feature dataset |
 | `holdout_eval.py` | One-off evaluation of the frozen model on Jan 2025 to Jul 2026, a period it never saw |
 | `live_report.py` | Rebuilds the live-versus-SPY table from `logs/rebalance_cycles.jsonl` (read-only; downloads SPY with yfinance when the log lacks it) |
-| `research/` | Offline research scripts (sector lookup, neutral-portfolio test, simple-rule baselines); not used by the live run |
+| `research/` | Offline research scripts (sector lookup, neutral-portfolio test, simple-rule baselines, cost and long-only test); not used by the live run |
 | `tests/` | Unit tests: paper-endpoint safety, order logic, purge/embargo leakage checks, holdout metrics |
 | `production_trading_daemon.py` | Live feature building, scoring and portfolio construction |
 | `execution_engine.py` | Alpaca paper API client with the paper-only safety check |
@@ -294,6 +339,15 @@ Run the unit tests (no network or API keys needed):
 
 ```
 python -m unittest discover -s tests -v
+```
+
+The research scripts need the data files above:
+
+```
+python research/fetch_sectors.py
+python research/neutral_research.py
+python research/simple_baselines.py
+python research/cost_longonly.py
 ```
 
 The untouched-holdout check downloads about three years of prices. It has
@@ -402,7 +456,8 @@ an open order are skipped.
   stocks with open orders, unit tests, and `holdout_eval.py`.
 - **2026-12:** documentation and offline research only: added the
   untouched-holdout results, corrected the WBD note, added `live_report.py` and
-  the `research/` scripts with their results. No trading code changed.
+  the `research/` scripts with their results, including the cost and long-only
+  test. No trading code changed.
 - **2026-08 to 2026-11:** initial deployment, version pinning, and handling
   of rejected orders (see the bugs section).
 
@@ -412,9 +467,11 @@ an open order are skipped.
   to the live model
 - Fundamentals from SEC EDGAR, validated the same way
 - Point-in-time universe data
-- Long-only versus long-short comparison
-- Re-creating the hedge and regression diagnostics inside this repository
 - Options for the market exposure (beta about 0.78): leave it and document it,
   a beta hedge, or a long-only variant, each tested first on a separate paper
   account and never directly on the live one
 - Judge every new idea on forward paper trading only, since the holdout is used
+
+## License
+
+MIT. See [LICENSE](LICENSE).
