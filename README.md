@@ -44,6 +44,8 @@ signal is real.
 - Two offline tests (below) found no sign of stock-selection skill: making the
   book sector- or beta-neutral removes the return, and the model does not beat
   simple rules by a statistically meaningful margin.
+- Adding four company-financial ratios from SEC filings did not clearly improve
+  the ranking (test 4 below).
 - Several early results looked much better than they were because of bugs in
   my own analysis. Finding and fixing them is documented below.
 - Buying only the top-ranked stocks earned more in the backtest, but mostly by
@@ -130,7 +132,7 @@ S&P 500 list), so even these numbers are flattered.
 
 ## Exploratory research (offline, nothing here changed the live system)
 
-Three tests re-use the model's saved out-of-sample scores (181 non-overlapping
+Tests 1 to 3 re-use the model's saved out-of-sample scores (181 non-overlapping
 10-day periods, same timing, same top/bottom-decile 50/50 book and same 10 bps
 cost as the live logic). Scripts are in `research/`. They only read local data
 files and never touch Alpaca. The period was inspected many times already, so
@@ -200,6 +202,30 @@ Risk and return at 10 basis points:
   stock (0.86), and its alpha (t = 1.15) is not significant.
 - Survivorship bias flatters long-only books most, and short-borrow fees are not
   modeled. This is not a reason to change the live system.
+
+**4. Do company financials help?** (`edgar_coverage.py`, `fundamentals_test.py`)
+
+Unlike tests 1 to 3, this one retrains the model, once without and once with four
+ratios built from SEC EDGAR filings: earnings yield, cash-flow yield,
+book-to-price and return on equity. A figure is used only from the day after it
+was filed.
+
+- **Coverage first.** Net income, equity and operating cash flow passed the pass
+  mark set beforehand in every year from 2018 to 2024. Revenue did not (76% in
+  2018, mark 80%), so it was left out.
+- **Pass rule, fixed before the run:** a rank IC gain with t of at least 2 on
+  non-overlapping periods, and a higher long/short Sharpe.
+
+| From 2018 | Rank IC | Sharpe | Return per year | Max drawdown |
+|---|---|---|---|---|
+| Without ratios | 0.0130 | 0.44 | 4.9% | -15.9% |
+| With ratios | 0.0142 | 0.51 | 5.6% | -18.6% |
+
+**Result: failed.** The IC gain was 0.0017 per period (t = 0.44, 176 periods),
+positive in four years and negative in three. That is too small to tell apart
+from luck, so the live model is unchanged. These numbers are not directly
+comparable with the tables above, because the dates and calculation differ. The
+period had already been inspected, and survivorship bias applies.
 
 ## Live paper-trading record
 
@@ -300,7 +326,7 @@ December 2024, so all live trading happens after the data the model saw.
 | `extract_universe.py` | Writes `data/universe.txt` from the feature dataset |
 | `holdout_eval.py` | One-off evaluation of the frozen model on Jan 2025 to Jul 2026, a period it never saw |
 | `live_report.py` | Rebuilds the live-versus-SPY table from `logs/rebalance_cycles.jsonl` (read-only; downloads SPY with yfinance when the log lacks it) |
-| `research/` | Offline research scripts (sector lookup, neutral-portfolio test, simple-rule baselines, cost and long-only test); not used by the live run |
+| `research/` | Offline research scripts (sector lookup, neutral-portfolio test, simple-rule baselines, cost and long-only test, SEC coverage check, fundamentals test); not used by the live run |
 | `tests/` | Unit tests: paper-endpoint safety, order logic, purge/embargo leakage checks, holdout metrics |
 | `production_trading_daemon.py` | Live feature building, scoring and portfolio construction |
 | `execution_engine.py` | Alpaca paper API client with the paper-only safety check |
@@ -348,6 +374,8 @@ python research/fetch_sectors.py
 python research/neutral_research.py
 python research/simple_baselines.py
 python research/cost_longonly.py
+python research/edgar_coverage.py     # asks for a contact email, required by the SEC
+python research/fundamentals_test.py  # needs the SEC data from the line above
 ```
 
 The untouched-holdout check downloads about three years of prices. It has
@@ -415,7 +443,8 @@ an open order are skipped.
 
 - **Survivorship bias.** The backtest uses today's S&P 500 list, not
   point-in-time membership, so past performance is flattered.
-- **Price-only features.** No fundamentals, news or alternative data.
+- **Price-only features.** The live model uses no fundamentals, news or
+  alternative data. Four SEC ratios were tested and did not clearly help.
 - **Weak short leg.** Bottom-decile stocks are not reliably worse than
   average.
 - **Regime dependence.** The signal has negative years.
@@ -457,7 +486,7 @@ an open order are skipped.
 - **2026-12:** documentation and offline research only: added the
   untouched-holdout results, corrected the WBD note, added `live_report.py` and
   the `research/` scripts with their results, including the cost and long-only
-  test. No trading code changed.
+  test and the SEC fundamentals test (failed). No trading code changed.
 - **2026-08 to 2026-11:** initial deployment, version pinning, and handling
   of rejected orders (see the bugs section).
 
@@ -465,7 +494,6 @@ an open order are skipped.
 
 - Sector- and beta-neutral ranking, tested as a separate v2 before any change
   to the live model
-- Fundamentals from SEC EDGAR, validated the same way
 - Point-in-time universe data
 - Options for the market exposure (beta about 0.78): leave it and document it,
   a beta hedge, or a long-only variant, each tested first on a separate paper
