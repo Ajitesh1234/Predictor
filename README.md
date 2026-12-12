@@ -254,7 +254,7 @@ December 2024, so all live trading happens after the data the model saw.
 | `evaluate.py` | IC, decile table and cost-adjusted backtest |
 | `extract_universe.py` | Writes `data/universe.txt` from the feature dataset |
 | `holdout_eval.py` | One-off evaluation of the frozen model on Jan 2025 to Jul 2026, a period it never saw |
-| `live_report.py` | Rebuilds the live-versus-SPY table from `logs/rebalance_cycles.jsonl` (read-only, no network) |
+| `live_report.py` | Rebuilds the live-versus-SPY table from `logs/rebalance_cycles.jsonl` (read-only; downloads SPY with yfinance when the log lacks it) |
 | `research/` | Offline research scripts (sector lookup, neutral-portfolio test, simple-rule baselines); not used by the live run |
 | `tests/` | Unit tests: paper-endpoint safety, order logic, purge/embargo leakage checks, holdout metrics |
 | `production_trading_daemon.py` | Live feature building, scoring and portfolio construction |
