@@ -46,6 +46,8 @@ signal is real.
   simple rules by a statistically meaningful margin.
 - Adding four company-financial ratios from SEC filings did not clearly improve
   the ranking (test 4 below).
+- Neither did an earnings-improvement input (test 5), and holding for 20 days
+  instead of 10 looked cheaper but not clearly better (test 6).
 - Several early results looked much better than they were because of bugs in
   my own analysis. Finding and fixing them is documented below.
 - Buying only the top-ranked stocks earned more in the backtest, but mostly by
@@ -227,6 +229,40 @@ from luck, so the live model is unchanged. These numbers are not directly
 comparable with the tables above, because the dates and calculation differ. The
 period had already been inspected, and survivorship bias applies.
 
+**5. Does earnings improvement help?** (`earnings_test.py`)
+
+One new input: the latest quarter's profit minus the same quarter a year earlier,
+divided by company value. Fourth quarters are derived from annual reports, and the
+method matched four reported Apple and Microsoft changes. A figure counts only
+from the day after its SEC filing, which is later than the first earnings
+announcement. The pass rule, fixed beforehand and stricter because this period had
+been reused: a rank IC gain with t of at least 2.5, a higher Sharpe, and a gain in
+at least 5 of 7 years.
+
+| From 2018 | Rank IC | Sharpe | Return per year | Max drawdown |
+|---|---|---|---|---|
+| Without | 0.0130 | 0.44 | 4.9% | -15.9% |
+| With | 0.0129 | 0.58 | 6.7% | -14.3% |
+
+**Result: failed.** The IC did not improve (-0.0007 per period, t = -0.25), with a
+gain in 4 of 7 years. The higher Sharpe is not supported by better ranking.
+
+**6. Hold for 20 days instead of 10?** (`holding_period.py`)
+
+Same saved scores and same book, nothing retrained, averaged over all 20 possible
+start days. Pass rule, fixed beforehand: at 10 bps a higher average Sharpe, higher
+on at least 16 of 20 start days, and a median t of at least 2.5 for the return gain.
+
+| Cost per trade | Sharpe, 10 days | Sharpe, 20 days | Return per year, 10 days | Return per year, 20 days |
+|---|---|---|---|---|
+| 0 bps | 0.73 | 0.76 | 8.8% | 9.3% |
+| 10 bps | 0.55 | 0.65 | 6.7% | 7.9% |
+| 30 bps | 0.21 | 0.43 | 2.6% | 5.3% |
+
+**Result: failed.** Twenty days had the higher Sharpe on 16 of 20 start days and
+the saving grows with trading costs, but the median t of the gain was only 1.15
+(range -0.48 to +2.37). The live system still rebalances every 10 days.
+
 ## Live paper-trading record
 
 Account equity as recorded by the system at each rebalance (from
@@ -326,7 +362,7 @@ December 2024, so all live trading happens after the data the model saw.
 | `extract_universe.py` | Writes `data/universe.txt` from the feature dataset |
 | `holdout_eval.py` | One-off evaluation of the frozen model on Jan 2025 to Jul 2026, a period it never saw |
 | `live_report.py` | Rebuilds the live-versus-SPY table from `logs/rebalance_cycles.jsonl` (read-only; downloads SPY with yfinance when the log lacks it) |
-| `research/` | Offline research scripts (sector lookup, neutral-portfolio test, simple-rule baselines, cost and long-only test, SEC coverage check, fundamentals test); not used by the live run |
+| `research/` | Offline research scripts (sector lookup, neutral-portfolio test, simple-rule baselines, cost and long-only test, SEC coverage check, fundamentals, earnings and holding-period tests); not used by the live run |
 | `tests/` | Unit tests: paper-endpoint safety, order logic, purge/embargo leakage checks, holdout metrics |
 | `production_trading_daemon.py` | Live feature building, scoring and portfolio construction |
 | `execution_engine.py` | Alpaca paper API client with the paper-only safety check |
@@ -376,6 +412,8 @@ python research/simple_baselines.py
 python research/cost_longonly.py
 python research/edgar_coverage.py     # asks for a contact email, required by the SEC
 python research/fundamentals_test.py  # needs the SEC data from the line above
+python research/earnings_test.py      # needs both lines above
+python research/holding_period.py
 ```
 
 The untouched-holdout check downloads about three years of prices. It has
@@ -486,7 +524,8 @@ an open order are skipped.
 - **2026-12:** documentation and offline research only: added the
   untouched-holdout results, corrected the WBD note, added `live_report.py` and
   the `research/` scripts with their results, including the cost and long-only
-  test and the SEC fundamentals test (failed). No trading code changed.
+  test, and the SEC fundamentals, earnings-improvement and 20-day holding tests
+  (all three failed). No trading code changed.
 - **2026-08 to 2026-11:** initial deployment, version pinning, and handling
   of rejected orders (see the bugs section).
 
