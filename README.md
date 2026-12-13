@@ -57,6 +57,8 @@ signal is real.
 
 Every idea tested so far, including the failures, is in the
 [experiment log](EXPERIMENTS.md).
+New ideas are now tracked on new data only, under rules written in advance:
+[forward test](FORWARD_TEST.md).
 
 ## Backtest results
 
