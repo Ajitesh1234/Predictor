@@ -228,6 +228,33 @@ Cash interest (3-month US Treasury bill, 2.3% a year on average) was subtracted
 from long only, SPY and all stocks, not from the two books that are about equal
 long and short. The main conclusions do not change.
 
+**How reliable is the Sharpe?** (`trade_delay.py`, `luck_range.py`)
+
+Figures above, such as 0.65 for long/short, come from one choice of start day.
+Averaged over all 10 possible start days it is **0.56**, which is the fairer
+figure.
+
+Buying later makes little difference (long/short, 10 bps):
+
+| Entry | Sharpe | Return per year |
+|---|---|---|
+| Signal close (backtest) | 0.56 | 6.5% |
+| Next day's open | 0.54 | 6.3% |
+| Next day's close | 0.56 | 6.4% |
+
+Reshuffling the periods 5,000 times in three-month blocks shows how much could be
+luck:
+
+| Book | Sharpe | 95% range | Higher than SPY in |
+|---|---|---|---|
+| Long/short (live logic) | 0.56 | -0.14 to 1.31 | 21% of reshuffles |
+| Long only | 0.91 | 0.11 to 2.03 | 65% |
+| All stocks, equal amounts | 0.88 | 0.12 to 1.96 | 68% |
+| SPY | 0.83 | 0.09 to 1.89 | - |
+
+For the live method, a true Sharpe of zero cannot be ruled out. Long only does no
+better against SPY than simply holding every stock.
+
 **4. Do company financials help?** (`edgar_coverage.py`, `fundamentals_test.py`)
 
 Unlike tests 1 to 3, this one retrains the model, once without and once with four
@@ -438,6 +465,9 @@ python research/fundamentals_test.py  # needs the SEC data from the line above
 python research/earnings_test.py      # needs both lines above
 python research/holding_period.py
 python research/sharpe_check.py       # downloads US Treasury rates
+python research/trade_delay.py
+python research/luck_range.py
+python research/shadow_forward.py     # reads the latest log from GitHub
 ```
 
 The untouched-holdout check downloads about three years of prices. It has
@@ -530,8 +560,9 @@ an open order are skipped.
   rebalance, and re-opened later if it ranks again.
 - **Paper fills.** Paper trading does not capture real slippage, borrow costs
   or market impact. The backtest assumes a flat 10 bps per trade.
-- **Trade timing.** The backtest measures returns from the same closing price the
-  model reads. Real orders can only fill later, so live results can be worse.
+- **Trade timing.** The backtest buys at the closing price the model reads.
+  Buying at the next day's open or close barely changed the result, but
+  borrow fees and market impact are still not modeled.
 - **A misleading feature name.** `mom_1m_reversal` is the last month's return,
   not a reversal measure. The name is kept because the live code uses it.
 

@@ -17,5 +17,14 @@ the [README](README.md). All past-data results carry survivorship bias, and the
 
 Tests 1 to 6 are scripts in `research/`. H is `holdout_eval.py`.
 
+## Reality checks
+
+These test the reported numbers, not new ideas, so they have no pass rule.
+
+| Check | Result |
+|---|---|
+| Buy at the next day's open or close instead of the signal close | Sharpe 0.56 becomes 0.54 or 0.56 |
+| Reshuffle the past periods 5,000 times (long/short) | 95% range for Sharpe -0.14 to 1.31; higher than SPY in 21% of reshuffles |
+
 The more ideas are tried on the same data, the more likely one looks good by
 luck. New ideas should be judged mainly on live paper results from now on.

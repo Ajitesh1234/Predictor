@@ -7,6 +7,7 @@ no orders, never contacts Alpaca and changes nothing in the live system.
 
 Run from the repo folder:   python research/shadow_forward.py
 (downloads the latest log from GitHub; or give a log file path as an argument)
+The risk-sized version also downloads daily prices from Yahoo.
 """
 import json
 import sys
@@ -21,6 +22,8 @@ START = "2026-12-11"
 COST_BPS = 10
 NEEDED = 24  # completed 10-day periods before any verdict (about one year)
 T_NEEDED = 2.5
+SIZED_START = "2026-12-25"  # the risk-sized version was added later, so it starts later
+VOL_DAYS = 60
 
 
 def from_start(records):
@@ -89,6 +92,74 @@ def twenty_day(records, cost_bps=COST_BPS):
     return pd.DataFrame.from_dict(rows, orient="index", columns=["hold10", "hold20"])
 
 
+def price_day(rec):
+    """Last day whose closing price the run could have seen (US market opens 13:30 UTC)."""
+    t = pd.Timestamp(rec["timestamp_utc"]).tz_convert("UTC")
+    day = t.tz_localize(None).normalize()
+    return day - pd.Timedelta(days=1) if t.hour * 60 + t.minute < 13 * 60 + 30 else day
+
+
+def volatility(prices, rec):
+    """Typical daily move of each stock over the last 60 trading days known then."""
+    past = prices[prices.index <= price_day(rec)].tail(VOL_DAYS + 1)
+    moves_ = past.pct_change(fill_method=None).iloc[1:]
+    return moves_.std()[moves_.count() >= 40]
+
+
+def sized_weights(weights, vol):
+    """Same stocks and same money per side, but less in the jumpier ones."""
+    vol = vol.reindex(weights.index)
+    vol = vol.where(vol > 0).fillna(vol[vol > 0].median()).fillna(1.0)
+    out = weights.copy()
+    for side in (weights > 0, weights < 0):
+        inverse = 1 / vol[side]
+        out[side] = weights[side].sum() * inverse / inverse.sum()
+    return out
+
+
+def sized(records, vol_of, cost_bps=COST_BPS):
+    """Risk-sized long/short next to the plain one, from its own start date."""
+    recs, rows = [r for r in records if r["date"] >= SIZED_START], {}
+    held = {"sized": pd.Series(dtype=float), "plain": pd.Series(dtype=float)}
+    for a, b in zip(recs[:-1], recs[1:]):
+        ret, row = moves(a, b), {}
+        plain = books(a)["long_short"]
+        for name, w in (("sized", sized_weights(plain, vol_of(a))), ("plain", plain)):
+            row[name] = book_return(w, ret) - cost(w, held[name], cost_bps)
+            held[name] = w
+        rows[a["date"]] = row
+    return pd.DataFrame.from_dict(rows, orient="index", columns=["sized", "plain"])
+
+
+def download_prices(records):
+    """Daily closes for every stock picked since the sized version started."""
+    import yfinance as yf
+    recs = [r for r in records if r["date"] >= SIZED_START]
+    names = sorted({t for r in recs for w in books(r).values() for t in w.index})
+    close = yf.download(names, start=(price_day(recs[0]) - pd.Timedelta(days=130)).strftime("%Y-%m-%d"),
+                        end=(price_day(recs[-1]) + pd.Timedelta(days=1)).strftime("%Y-%m-%d"),
+                        auto_adjust=True, progress=False)["Close"]
+    if close.index.tz is not None:
+        close.index = close.index.tz_localize(None)
+    return close
+
+
+def report_sized(records):
+    if len([r for r in records if r["date"] >= SIZED_START]) < 2:
+        print(f"Risk-sized version: starts at the {SIZED_START} rebalance, no completed period yet.")
+        return
+    try:
+        prices = download_prices(records)
+        if prices.dropna(how="all").empty:
+            raise ValueError("no prices returned")
+    except Exception as e:
+        print(f"Risk-sized version: not available, price download failed ({type(e).__name__}: {e})")
+        return
+    out = sized(records, lambda rec: volatility(prices, rec))
+    print(f"Risk-sized vs plain long/short since {SIZED_START}: {total(out['sized']):+.1%} vs "
+          f"{total(out['plain']):+.1%}. {verdict(out['sized'], out['plain'], NEEDED)}")
+
+
 def suspect_moves(records):
     """Very large moves may be stock splits, which would make the result wrong."""
     out = []
@@ -146,6 +217,7 @@ def main():
         print(f"20-day vs 10-day ({len(twenty)} blocks): {total(twenty['hold20']):+.1%} vs "
               f"{total(twenty['hold10']):+.1%}. "
               + verdict(twenty["hold20"] - twenty["hold10"], pd.Series(0.0, index=twenty.index), NEEDED // 2))
+    report_sized(records)
 
 
 if __name__ == "__main__":

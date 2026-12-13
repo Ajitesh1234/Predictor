@@ -26,6 +26,35 @@ LOG = [record("2026-11-27", 50, 100, 100, 100),           # before the start: mu
        record("2027-01-08", 121, 120, 90, 90)]
 
 
+class SizingTest(unittest.TestCase):
+    def test_jumpier_stocks_get_less_money_and_each_side_stays_half(self):
+        w = sf.sized_weights(sf.books(LOG[1])["long_short"].reindex(["A", "D"]), pd.Series({"A": 0.01, "D": 0.04}))
+        self.assertAlmostEqual(w["A"], 0.5)
+        self.assertAlmostEqual(w["D"], -0.5)
+        two = pd.Series({"A": 0.25, "B": 0.25, "C": -0.25, "D": -0.25})
+        w = sf.sized_weights(two, pd.Series({"A": 0.01, "B": 0.03, "C": 0.02, "D": 0.02}))
+        self.assertAlmostEqual(w["A"], 0.375)
+        self.assertAlmostEqual(w["B"], 0.125)
+        self.assertAlmostEqual(w[w < 0].sum(), -0.5)
+
+    def test_a_stock_without_history_gets_the_typical_risk(self):
+        two = pd.Series({"A": 0.25, "B": 0.25})
+        w = sf.sized_weights(two, pd.Series({"A": 0.02}))
+        self.assertAlmostEqual(w["A"], w["B"])
+
+    def test_volatility_uses_only_prices_known_at_the_rebalance(self):
+        days = pd.bdate_range("2026-09-01", "2027-01-15")
+        px = pd.DataFrame({"A": 100 + np.arange(len(days)) % 2}, index=days, dtype=float)
+        px.loc[px.index >= "2026-12-25", "A"] = 500.0  # a later jump must not be seen
+        vol = sf.volatility(px, record("2026-12-25", 1, 1, 1, 1))
+        self.assertLess(vol["A"], 0.02)
+
+    def test_sized_version_counts_only_from_its_own_start_date(self):
+        out = sf.sized(LOG, lambda rec: pd.Series(dtype=float), cost_bps=0)
+        self.assertEqual(list(out.index), ["2026-12-25"])
+        self.assertAlmostEqual(out.loc["2026-12-25", "sized"], out.loc["2026-12-25", "plain"])
+
+
 class ShadowTest(unittest.TestCase):
     def test_only_periods_from_the_start_date_count(self):
         out = sf.ten_day(LOG, cost_bps=0)
