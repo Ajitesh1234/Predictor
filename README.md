@@ -55,6 +55,9 @@ signal is real.
 - Live paper trading so far (9 completed periods) is statistically inconclusive,
   and the account is -10.7% since August.
 
+Every idea tested so far, including the failures, is in the
+[experiment log](EXPERIMENTS.md).
+
 ## Backtest results
 
 Out-of-sample predictions from purged walk-forward validation, 10-day
@@ -204,6 +207,24 @@ Risk and return at 10 basis points:
   stock (0.86), and its alpha (t = 1.15) is not significant.
 - Survivorship bias flatters long-only books most, and short-borrow fees are not
   modeled. This is not a reason to change the live system.
+
+**How Sharpe is calculated** (`sharpe_check.py`)
+
+Sharpe figures elsewhere in this README are compound yearly return divided by
+yearly volatility. The standard definition uses the average period return, minus
+cash interest where money must be invested. At 10 bps:
+
+| Book | As reported | Standard |
+|---|---|---|
+| Long/short (live logic) | 0.65 | 0.68 |
+| Long only | 0.90 | 0.89 |
+| 50% top decile, 50% short SPY | 0.83 | 0.85 |
+| SPY | 0.82 | 0.73 |
+| All stocks, equal amounts | 0.86 | 0.78 |
+
+Cash interest (3-month US Treasury bill, 2.3% a year on average) was subtracted
+from long only, SPY and all stocks, not from the two books that are about equal
+long and short. The main conclusions do not change.
 
 **4. Do company financials help?** (`edgar_coverage.py`, `fundamentals_test.py`)
 
@@ -414,6 +435,7 @@ python research/edgar_coverage.py     # asks for a contact email, required by th
 python research/fundamentals_test.py  # needs the SEC data from the line above
 python research/earnings_test.py      # needs both lines above
 python research/holding_period.py
+python research/sharpe_check.py       # downloads US Treasury rates
 ```
 
 The untouched-holdout check downloads about three years of prices. It has
@@ -506,6 +528,10 @@ an open order are skipped.
   rebalance, and re-opened later if it ranks again.
 - **Paper fills.** Paper trading does not capture real slippage, borrow costs
   or market impact. The backtest assumes a flat 10 bps per trade.
+- **Trade timing.** The backtest measures returns from the same closing price the
+  model reads. Real orders can only fill later, so live results can be worse.
+- **A misleading feature name.** `mom_1m_reversal` is the last month's return,
+  not a reversal measure. The name is kept because the live code uses it.
 
 ## Change log
 
