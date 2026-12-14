@@ -25,6 +25,7 @@ These test the reported numbers, not new ideas, so they have no pass rule.
 |---|---|
 | Buy at the next day's open or close instead of the signal close | Sharpe 0.56 becomes 0.54 or 0.56 |
 | Reshuffle the past periods 5,000 times (long/short) | 95% range for Sharpe -0.14 to 1.31; higher than SPY in 21% of reshuffles |
+| Rebuild past live rebalances from finished closing prices | Picks match 98 to 99% when the market was shut, 90 to 92% when open |
 
 The more ideas are tried on the same data, the more likely one looks good by
 luck. New ideas should be judged mainly on live paper results from now on.

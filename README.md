@@ -255,6 +255,21 @@ luck:
 For the live method, a true Sharpe of zero cannot be ruled out. Long only does no
 better against SPY than simply holding every stock.
 
+**Does the live bot match training?** (`live_check.py`)
+
+Each past rebalance was rebuilt from finished closing prices and compared with
+what the bot logged.
+
+| Runs | Same buy picks | Same short picks |
+|---|---|---|
+| While the US market was shut (3) | 99% | 98% |
+| While it was open (7) | 92% | 90% |
+
+The inputs are built correctly. But when a run happens during market hours, the
+unfinished day's price is used as that day's close, which training never did.
+It changed about one pick in twelve. This check does not show whether that
+helped or hurt returns. The fix is planned after the 29 December 2026 review.
+
 **4. Do company financials help?** (`edgar_coverage.py`, `fundamentals_test.py`)
 
 Unlike tests 1 to 3, this one retrains the model, once without and once with four
@@ -467,6 +482,7 @@ python research/holding_period.py
 python research/sharpe_check.py       # downloads US Treasury rates
 python research/trade_delay.py
 python research/luck_range.py
+python research/live_check.py       # downloads the latest log and prices
 python research/shadow_forward.py     # reads the latest log from GitHub
 ```
 
@@ -560,6 +576,8 @@ an open order are skipped.
   rebalance, and re-opened later if it ranks again.
 - **Paper fills.** Paper trading does not capture real slippage, borrow costs
   or market impact. The backtest assumes a flat 10 bps per trade.
+- **Unfinished prices in live runs.** Runs during US market hours use the price
+  at that moment as the day's close (about one pick in twelve differs).
 - **Trade timing.** The backtest buys at the closing price the model reads.
   Buying at the next day's open or close barely changed the result, but
   borrow fees and market impact are still not modeled.
