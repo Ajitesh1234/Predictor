@@ -10,6 +10,8 @@
 |---|---|
 | What | A LightGBM model ranks about 500 US stocks every 10 trading days and trades a paper account, automated with GitHub Actions |
 | Main finding | The ranking signal is weak and not statistically significant |
+| Biggest flaw found | The backtest used today's S&P 500 list. Counting a stock only after it joined cuts the long/short Sharpe from 0.55 to 0.21 |
+| What the model mostly does | Favors volatile stocks. One input, 120-day volatility, ranks about as well as the whole model |
 | Live, 7 Aug to 11 Dec 2026 | Account -10.7%, SPY -8.5% (simulated money) |
 | Engineering | Purged walk-forward validation, a one-time untouched holdout, unit tests, paper-only safety check |
 
@@ -31,6 +33,15 @@ The goal was not to "predict the stock market". It was to build the pipeline
 the way quantitative research is done, and to test rigorously whether the
 signal is real.
 
+- **Hindsight bias in the backtest (test 9).** The stock list is today's S&P 500,
+  so the backtest could buy companies years before they joined the index.
+  Counting a stock only from the day it joined cut the long/short Sharpe from
+  0.55 to 0.21 and the return from 6.5% to 2.3% a year. Even this is generous,
+  because companies that left the index are mostly missing.
+- **The model is mostly a volatility bet (test 10).** It favors volatile stocks,
+  and 120-day volatility on its own ranks about as well as the full model.
+  Training on scrambled answers found nothing, and rebuilding the inputs from
+  past data only showed no sign of peeking into the future.
 - The model shows a **weak ranking signal** (Information Coefficient of about
   0.016 in the backtest and 0.027 on a later untouched period), concentrated
   almost entirely in the top-ranked stocks. It is **not statistically
@@ -48,6 +59,8 @@ signal is real.
   the ranking (test 4 below).
 - Neither did an earnings-improvement input (test 5), and holding for 20 days
   instead of 10 looked cheaper but not clearly better (test 6).
+- A drill of the live bot's data handling (test 11) found it trades on stale or
+  partial price data. Fixes are planned.
 - Several early results looked much better than they were because of bugs in
   my own analysis. Finding and fixing them is documented below.
 - Buying only the top-ranked stocks earned more in the backtest, but mostly by
@@ -328,6 +341,126 @@ on at least 16 of 20 start days, and a median t of at least 2.5 for the return g
 the saving grows with trading costs, but the median t of the gain was only 1.15
 (range -0.48 to +2.37). The live system still rebalances every 10 days.
 
+**7. How did it behave in the hardest periods?** (`stress_test.py`)
+
+Return, with the worst fall inside the period in brackets (10 bps). Scores come
+from models trained only on earlier data. The 2025 sell-off is left out because it
+lies in the holdout.
+
+| Period | Long/short (live) | Long only | All stocks | SPY |
+|---|---|---|---|---|
+| Late-2018 sell-off | -5.8% (-8.2%) | -23.3% | -18.9% | -19.3% |
+| COVID crash | -10.8% (-20.3%) | -48.2% (-52.7%) | -38.3% | -33.7% |
+| COVID rebound | +18.9% (-11.5%) | +104.2% | +62.7% | +57.4% |
+| Vaccine rotation | +25.1% (-3.9%) | +61.4% | +24.5% | +14.0% |
+| 2022 bear market | -6.1% (-12.1%) | -22.3% | -18.8% | -24.5% |
+
+Long/short fell much less than the market because much of the market move cancels
+between its long and short sides, not because it picks better. It still lost money
+in every fall. Long only mostly magnified the market. Survivorship bias flatters
+all of these.
+
+**8. Three tests built to expose weaknesses** (`weakness_tests.py`)
+
+*Monkey test.* Sharpe before costs, against 1,000 random portfolios of the same
+size. "Same risk" monkeys must pick as many high and low beta stocks as the model.
+
+| Book | Monkeys | Model | Typical monkey | Model beats |
+|---|---|---|---|---|
+| Long/short | any stock | 0.74 | -0.01 | 100% |
+| Long/short | same risk | 0.74 | 0.56 | 100% |
+| Long only | any stock | 0.97 | 0.86 | 100% |
+| Long only | same risk | 0.97 | 0.91 | 99% |
+
+The picks are not random, but most of the long/short score comes from the risk
+tilt (the same-risk monkeys already reach 0.56). This is on today's list, so
+hindsight (test 9) is included.
+
+*Remove the winners* (long/short, 10 bps). The 10 best stocks added +27% of a
+total +64%, and the 10 worst -8%. The best were CVNA, TSLA, VRT, APP, NVDA, SMCI,
+TRGP, DXCM, APA and MRNA. Sharpe was 0.56 for all stocks, 0.36 without the 10 best
+and 0.61 without the 10 worst. Information technology, energy and consumer
+discretionary supplied most of the gain.
+
+*Shelf life.* The ranking does not fade with a longer wait:
+
+| Days ahead | Rank IC | t | Top minus bottom per 10 days |
+|---|---|---|---|
+| 1 | 0.0021 | 0.43 | 0.77% |
+| 5 | 0.0108 | 1.00 | 0.73% |
+| 10 | 0.0156 | 1.05 | 0.71% |
+| 20 | 0.0231 | 1.25 | 0.76% |
+| 60 | 0.0433 | 1.38 | 0.69% |
+
+None is statistically significant. The signal is slow, so rebalancing every 10 days
+is not essential.
+
+**9. Hindsight in the stock list** (`members_only.py`)
+
+Several of the best stocks above joined the S&P 500 only after large rises (the
+join dates are in `research/sp500_join_dates.csv`). Here a stock counts only from the
+day it joined. "Retrained" means the model was trained again on members only.
+
+| Case | Stocks per date | Rank IC | Long/short Sharpe | Long/short per year | Long only | All stocks |
+|---|---|---|---|---|---|---|
+| Today's list, retrained | 475 | 0.0156 | 0.55 | 6.5% | 27.7% | 16.6% |
+| Members only, retrained | 414 | 0.0103 | 0.21 | 2.3% | 17.9% | 13.8% |
+
+About two thirds of the long/short return came from knowing in advance which
+companies would join. The result is still generous, because companies that have
+since left the index are mostly missing. Retraining on members only barely
+changed the scores, so the live model is unchanged.
+
+**10. Is the model sound inside?** (`model_checks.py`, on members-only data)
+
+- **Look-ahead:** inputs rebuilt from past data only matched the stored values
+  99.7% to 99.9% of the time. No sign of peeking into the future.
+- **Scrambled answers:** models trained on shuffled results found nothing.
+
+| | Rank IC | Long/short Sharpe |
+|---|---|---|
+| Real answers | 0.0103 | 0.21 |
+| Scrambled, 3 runs | -0.0072, -0.0011, 0.0047 | -0.76, -0.77, -0.16 |
+
+- **X-ray:** ranking accuracy lost when one input is shuffled, accuracy of each
+  input alone, and whether the model's order follows it.
+
+| Input | IC lost if shuffled | IC on its own | Model follows it |
+|---|---|---|---|
+| vol_120d | 0.0079 | 0.0149 | +0.66 |
+| vol_60d | 0.0026 | 0.0108 | +0.63 |
+| mom_1m_reversal | 0.0025 | -0.0174 | -0.27 |
+| mom_12_1 | 0.0013 | -0.0012 | -0.16 |
+| rsi_14 | 0.0011 | -0.0111 | -0.28 |
+| dist_52w_high | 0.0006 | -0.0150 | -0.52 |
+| mom_6_1 | 0.0005 | -0.0077 | -0.09 |
+| ma_50_200_cross | -0.0020 | -0.0062 | -0.20 |
+| rolling_beta | -0.0053 | 0.0161 | +0.38 |
+
+The ranking leans on volatility: it prefers volatile stocks, and 120-day volatility
+alone (IC 0.0149) is as good as the full model (0.0103). A simple volatility rule
+may do as well, which is a risk-factor bet rather than stock selection.
+
+**11. Sabotage drill on the live bot** (`sabotage_drill.py`)
+
+The bot's own data, ranking and weighting code was run on made-up prices with
+deliberate faults, using the real model. No Alpaca client is created, so no order
+can be sent.
+
+| Fault | Should | Bot did | |
+|---|---|---|---|
+| 5 stocks missing | trade | traded | OK |
+| 30 stocks missing | stop | stopped | OK |
+| Benchmark (SPY) missing | stop | stopped | OK |
+| A price of zero | stop | stopped at the order step | OK |
+| Prices 20 days old | stop | **traded** | weak |
+| Only 3 stocks have the newest day | stop | **ranked just 3 stocks** | weak |
+| Unadjusted 10-for-1 split | leave out | **bought the stock** | weak |
+
+Yahoo normally adjusts splits and none of these faults has been seen in the live
+log, but the guards are planned: refuse to trade on stale or partial data, and use
+only finished daily prices.
+
 ## Live paper-trading record
 
 Account equity as recorded by the system at each rebalance (from
@@ -427,7 +560,7 @@ December 2024, so all live trading happens after the data the model saw.
 | `extract_universe.py` | Writes `data/universe.txt` from the feature dataset |
 | `holdout_eval.py` | One-off evaluation of the frozen model on Jan 2025 to Jul 2026, a period it never saw |
 | `live_report.py` | Rebuilds the live-versus-SPY table from `logs/rebalance_cycles.jsonl` (read-only; downloads SPY with yfinance when the log lacks it) |
-| `research/` | Offline research scripts (sector lookup, neutral-portfolio test, simple-rule baselines, cost and long-only test, SEC coverage check, fundamentals, earnings and holding-period tests); not used by the live run |
+| `research/` | Offline research scripts (sector lookup, neutral-portfolio test, simple-rule baselines, cost and long-only test, SEC coverage check, fundamentals, earnings, holding-period, stress, weakness, members-only and model tests, sabotage drill); not used by the live run |
 | `tests/` | Unit tests: paper-endpoint safety, order logic, purge/embargo leakage checks, holdout metrics |
 | `production_trading_daemon.py` | Live feature building, scoring and portfolio construction |
 | `execution_engine.py` | Alpaca paper API client with the paper-only safety check |
@@ -483,6 +616,11 @@ python research/sharpe_check.py       # downloads US Treasury rates
 python research/trade_delay.py
 python research/luck_range.py
 python research/live_check.py       # downloads the latest log and prices
+python research/stress_test.py
+python research/weakness_tests.py
+python research/members_only.py     # needs research/sp500_join_dates.csv
+python research/model_checks.py     # about 15 minutes
+python research/sabotage_drill.py   # live code on made-up prices, no orders
 python research/shadow_forward.py     # reads the latest log from GitHub
 ```
 
@@ -550,7 +688,11 @@ an open order are skipped.
 ## Limitations
 
 - **Survivorship bias.** The backtest uses today's S&P 500 list, not
-  point-in-time membership, so past performance is flattered.
+  point-in-time membership, so past performance is flattered. Counting only
+  members at the time (test 9) cut the long/short Sharpe from 0.55 to 0.21, and
+  companies that left the index are still mostly missing.
+- **Weak data guards in the live bot.** It trades on stale or partial price data
+  (test 11).
 - **Price-only features.** The live model uses no fundamentals, news or
   alternative data. Four SEC ratios were tested and did not clearly help.
 - **Weak short leg.** Bottom-decile stocks are not reliably worse than
@@ -610,7 +752,11 @@ an open order are skipped.
 
 - Sector- and beta-neutral ranking, tested as a separate v2 before any change
   to the live model
-- Point-in-time universe data
+- Fix the live bot's data guards: refuse stale or partial data, use only
+  finished daily prices
+- Full point-in-time universe including companies that left the index (needs
+  paid or hand-built data)
+- Compare the model with a plain volatility rule on forward data
 - Options for the market exposure (beta about 0.78): leave it and document it,
   a beta hedge, or a long-only variant, each tested first on a separate paper
   account and never directly on the live one
@@ -619,3 +765,7 @@ an open order are skipped.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+Index join dates in `research/sp500_join_dates.csv` come from
+[datasets/s-and-p-500-companies](https://github.com/datasets/s-and-p-500-companies),
+compiled from Wikipedia, under CC BY-SA 4.0.
